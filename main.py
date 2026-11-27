@@ -4,11 +4,11 @@ import random
 pygame.init()
 
 BLACK = (0,0,0)
-GREY = (128,128,128)
-YELLOW = (225,225,0)
+GREY = (15,18,15)
+YELLOW = (225,235,210)
 
 WIDTH, HEIGHT = 800, 800
-TILE_SIZE = 20 #每个格子的像素
+TILE_SIZE = 4 #每个格子的像素
 GRID_WIDTH = WIDTH // TILE_SIZE
 GRID_HEIGHT = HEIGHT // TILE_SIZE
 FPS = 60 #Frames Per Second（每秒帧数）
@@ -28,51 +28,38 @@ def gen(num):
  
 
 def draw_grid(positions):
-    for position in positions:
-        col,row = position
-        top_left = (col * TILE_SIZE,row * TILE_SIZE)
-        pygame.draw.rect(screen,YELLOW,(*top_left,TILE_SIZE,TILE_SIZE)) #矩形左上角的坐标 矩形的宽度 矩形的高度
-
-    for row in range(GRID_HEIGHT):
-        pygame.draw.line(screen,BLACK,(0,row * TILE_SIZE),(WIDTH,row * TILE_SIZE))
-        #（画在哪，颜色，起点，终点）
-
-    for col in range(GRID_WIDTH):
-        pygame.draw.line( screen, BLACK,(col * TILE_SIZE, 0),(col * TILE_SIZE, HEIGHT))
+   for position in positions:
+    col,row = position
+    top_left = (col * TILE_SIZE, row * TILE_SIZE)
+    pygame.draw.rect(screen, YELLOW,(*top_left,TILE_SIZE,TILE_SIZE)) #画在哪，颜色（x，y，宽度，高度）
+    all_neighbors = set() #创建一个集合，记录所有活细胞出现过的位置
+    new_positions = positions.copy() #保留已有的菌丝
 
 def adjust_grid(positions):
-    all_neighbors = set() #创建一个集合，记录所有活细胞出现过的位置
-    new_positions = set() #创建一个集合，储存下一代活细胞
+    all_neighbors =set()
+    new_positions = positions.copy()
 
-    for position in positions:
+    for position in positions: 
         neighbors = get_neighbors(position)
         all_neighbors.update(neighbors) #收集邻居
 
-        alive_neighbors = []
-
-        for x in neighbors:
-            if x in positions:
-                alive_neighbors.append(x)
-
-        neighbors = alive_neighbors #收集当前活邻居
-
-        if len(neighbors)in[2, 3]:
-            new_positions.add(position) #决定当前活邻居能不能活到下一代
-
     for position in all_neighbors:
-        alive_neighbors = [] 
+        if position in positions: #如果当前位置已经有菌丝，跳过循环 
+            continue
 
+        alive_neighbors = []
         neighbors = get_neighbors(position)
 
         for x in neighbors:
             if x in positions:
                 alive_neighbors.append(x)
 
-        if len(alive_neighbors) == 3:
-            new_positions.add(position)
+        if len(alive_neighbors) == 1:  #根据活邻居数量不同，设置不同生长概率
+            if random.random() < 0.15:
+                new_positions.add(position)  
 
     return new_positions
-
+            
 def get_neighbors(pos):
     x,y = pos
     neighbors = []
@@ -90,11 +77,10 @@ def get_neighbors(pos):
 
 def main():
     running = True
-    positions = {(10, 10)}
+    positions = {(GRID_WIDTH // 2, GRID_HEIGHT // 2)} # 第一个菌丝从画面中心开始生长
     playing = False
     count = 0
-    update_freq = 120
-
+    update_freq = 10
 
     while running:
         clock.tick(FPS) #.tick()：时钟走一次，控制程序的运行节奏
