@@ -1,5 +1,8 @@
 import pygame
 import random
+import cv2
+import mediapipe as mp
+import time
 
 pygame.init()
 
@@ -17,6 +20,84 @@ LOCAL_GROWTH_RATE = 0.5 #鼠标附近符合生长条件的细胞有50%概率变�
 
 screen = pygame.display.set_mode((WIDTH,HEIGHT))
 clock = pygame.time.Clock()
+
+class HandTracker:
+    def __init__(self):
+        BaseOptions = mp.tasks.BaseOptions
+        HandLandmarker = mp.tasks.vision.HandLandmarker
+        HandLandmarkerOptions = mp.tasks.vision.HandLandmarkerOptions
+        RunningMode = mp.tasks.vision.RunningMode
+
+        options = HandLandmarkerOptions(
+            base_options=BaseOptions(
+                model_asset_path="hand_landmarker.task"
+            ),
+            running_mode=RunningMode.VIDEO,
+            num_hands=1
+        )
+
+        self.landmarker = HandLandmarker.create_from_options(options)
+        self.cap = cv2.VideoCapture(0)
+
+    def detect_gesture(self,hand):
+        index = hand[8].y<hand[6].y
+        middle = hand[12].y<hand[10].y
+        ring = hand[16].y<hand[14].y
+        pinky= hand[20].y<hand[18].y
+
+        if index and middle and ring and pinky:
+            return"expand"
+
+        elif not index and not middle and not ring and not pinky:
+            return "contract"
+
+        elif index and not middle and not ring and not pinky:
+            return"local"
+
+        else:
+            return"idle"
+
+    def read(self):
+        ret,frame = self.cap.read()
+
+        if not ret:
+            return"idle",None
+
+        frame = cv2.flip(frame,1)
+        rgb_frame = cv2.cvtColor(frame,cv2.COLOR_BGR2RGB)
+
+        mp_image = mp.Image(
+            image_format=mp.ImageFormat.SRGB,
+            data=rgb_frame
+        )
+
+        timestamp = time.monotonic_ns()//1000000
+
+        result = self.landmarker.detect_for_video(
+            mp_image,timestamp
+        )
+
+        gesture = "idle"
+        target = None
+
+        for hand in result.hand_landmarks:
+            gesture = self.detect_gesture(hand)
+            target = (hand[8].x,hand[8].y)
+
+            for landmark in hand:
+                h,w,_=frame.shape
+                x= int(landmark.x* w)
+                y= int(landmark.y* h)
+                cv2.circle(frame,(x,y),5,(0,255,0),-1)
+
+        cv2.putText(frame,gesture,(20,50),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1,(0,255,0),2)
+
+        cv2.imshow("Hand Tracking",frame)
+        cv2.waitKey(1)
+
+        return gesture,target
 
 class MyceliumCA: 
     def __init__(self):
@@ -135,7 +216,7 @@ class MyceliumCA:
     def clear(self):
         self.positions = set()
 
-    def toggel_cell(self,pos):
+    def toggle_cell(self,pos):
         if pos in self.positions:
             self.positions.remove(pos)
         else:
@@ -151,15 +232,18 @@ def draw_grid(positions):
 def main():
     running = True
     mycelium = MyceliumCA()
-    playing = False
+    tracker = HandTracker()
+    playing = True
     count = 0
     update_freq = 10
-    mode = "expand"
+    mode = "idle"
 
     while running:
         clock.tick(FPS) #.tick()：时钟走一次，控制程序的运行节奏
+        gesture,hand_target=tracker.read()
+        mode = gesture
 
-        if playing: # 生命游戏什么时候更新下一代细胞
+        if playing and mode!="idle": # 生命游戏什么时候更新下一代细胞
             count += 1
 
             if count >= update_freq:
@@ -171,9 +255,9 @@ def main():
                 elif mode == "contract":
                     mycelium.contract_grid()
 
-                elif mode == "local":
-                    x,y = pygame.mouse.get_pos()
-                    target = (x // TILE_SIZE,y // TILE_SIZE)
+                elif mode == "local"and hand_target is not None:
+                    x,y = hand_target
+                    target = (int(x* GRID_WIDTH),int(y* GRID_HEIGHT))
                     mycelium.local_growth(target)
 
         pygame.display.set_caption(mode if playing else "Paused")
@@ -204,18 +288,6 @@ def main():
 
                 if event.key == pygame.K_g:#g 随机生成
                     mycelium.gen(random.randrange(2,5) * GRID_WIDTH)
-
-                if event.key == pygame.K_e: #扩散
-                    mode = "expand"
-                    playing = True
-
-                if event.key == pygame.K_r: #收缩
-                    mode = "contract"
-                    playing =True
-
-                if event.key == pygame.K_l: #局部生长
-                    mode = "local"
-                    playing = True
                         
         screen.fill(GREY)
         draw_grid(mycelium.positions)
