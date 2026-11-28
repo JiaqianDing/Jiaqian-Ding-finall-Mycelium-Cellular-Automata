@@ -7,8 +7,8 @@ import time
 pygame.init()
 
 BLACK = (0,0,0)
-GREY = (15,18,15)
-YELLOW = (225,235,210)
+GREY = (3,3,8)
+YELLOW = (200,170,255)
 
 WIDTH, HEIGHT = 800, 800
 TILE_SIZE = 4 #每个格子的像素
@@ -102,6 +102,19 @@ class HandTracker:
 class MyceliumCA: 
     def __init__(self):
         self.positions = {(GRID_WIDTH // 2,GRID_HEIGHT // 2)}
+        self.ages = {position:0 for position in self.positions}
+
+    def update_ages(self):
+        new_ages ={}
+
+        for position in self.positions: #已存在的菌丝年龄+1
+            if position in self.ages:
+                new_ages[position] = self.ages[position] + 1
+
+            else:
+                new_ages[position] = 0 #新存在的年龄为0
+
+        self.ages = new_ages
 
     def get_neighbors(self,pos):
         x,y = pos
@@ -146,6 +159,7 @@ class MyceliumCA:
                     new_positions.add(position)  
 
         self.positions = new_positions
+        self.update_ages()
 
     def contract_grid(self): #菌丝收缩
         new_positions = self.positions.copy()
@@ -164,6 +178,7 @@ class MyceliumCA:
             if len(alive_neighbors) <= 1:#当粒子周围的活邻居数量小于等于1，有15%机率消失（因为菌丝末端的菌丝会优先消失）
                 if random.random() < 0.15:
                     new_positions.remove(position)
+                    self.update_ages
 
         self.positions = new_positions
 
@@ -212,22 +227,83 @@ class MyceliumCA:
             col = random.randrange(0,GRID_WIDTH)
             row = random.randrange(0,GRID_HEIGHT)
             self.positions.add((col,row)) 
+        self.ags = {position:0 for position in self.positions}
 
     def clear(self):
         self.positions = set()
+        self.ages ={}
 
     def toggle_cell(self,pos):
         if pos in self.positions:
             self.positions.remove(pos)
+            self.ages.pop(pos,None)
+        
         else:
             self.positions.add(pos)
+            self.ages[pos] = 0
     
+def draw_grid(mycelium,mode,hand_target):
+    positions = mycelium.positions
 
-def draw_grid(positions):
-   for position in positions:
-    col,row = position
-    top_left = (col * TILE_SIZE, row * TILE_SIZE)
-    pygame.draw.rect(screen, YELLOW,(*top_left,TILE_SIZE,TILE_SIZE)) #画在哪，颜色（x，y，宽度，高度）
+    for position in positions:
+        col,row = position
+
+        x = col * TILE_SIZE + TILE_SIZE // 2
+        y = row * TILE_SIZE + TILE_SIZE // 2
+
+        age = mycelium.ages.get(position,0)
+        brightness = max(0.25,1 - age / 80)
+        neighbors = mycelium.get_neighbors(position)
+        alive_neighbors = []
+
+        for neighbor in neighbors:
+            if neighbor in positions:
+                alive_neighbors.append(neighbor)
+
+        density = len(alive_neighbors)
+
+        if density >= 3:
+            thickness = 2
+        
+        else:
+            thickness = 1
+
+        color = (
+            int(200 * brightness),
+            int(170 * brightness),
+            int(255 * brightness)
+        )
+
+        if mode == "local" and hand_target is not None:
+            tx,ty = hand_target
+            target_col = tx * GRID_WIDTH
+            target_row = ty * GRID_HEIGHT
+            
+            distance = (
+                (col - target_col)**2 +
+                (row - target_row)**2
+            )**0.5
+
+            if distance <= LOCAL_RADIUS:
+                color = (255,180,240)
+
+        for neighbor in alive_neighbors:
+            if neighbor > position:
+                nx, ny = neighbor
+
+                end_x = nx * TILE_SIZE + TILE_SIZE // 2
+                end_y = ny * TILE_SIZE + TILE_SIZE // 2
+
+                pygame.draw.line(
+                    screen,color,(x,y),(end_x,end_y),thickness)
+
+        if age < 5:
+            pygame.draw.circle(screen,(240,225,255),(x,y),1)
+
+        elif density == 0:
+            pygame.draw.circle(screen,color,(x,y),1)
+
+
 
 def main():
     running = True
@@ -290,7 +366,7 @@ def main():
                     mycelium.gen(random.randrange(2,5) * GRID_WIDTH)
                         
         screen.fill(GREY)
-        draw_grid(mycelium.positions)
+        draw_grid(mycelium,mode,hand_target)
         pygame.display.update()
 
     pygame.quit() #函数名（）=执行函数 函数名= 函数本身
