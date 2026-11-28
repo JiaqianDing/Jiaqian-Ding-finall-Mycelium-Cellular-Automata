@@ -12,6 +12,8 @@ TILE_SIZE = 4 #每个格子的像素
 GRID_WIDTH = WIDTH // TILE_SIZE
 GRID_HEIGHT = HEIGHT // TILE_SIZE
 FPS = 60 #Frames Per Second（每秒帧数）
+LOCAL_RADIUS = 20 #局部生长区域半径是20个细胞
+LOCAL_GROWTH_RATE = 0.5 #鼠标附近符合生长条件的细胞有50%概率变成活细胞
 
 screen = pygame.display.set_mode((WIDTH,HEIGHT))
 clock = pygame.time.Clock()
@@ -93,6 +95,44 @@ def contract_grid(positions): #菌丝收缩
 
     return new_positions
 
+def local_growth(positions,target):
+    all_neighbors = set()
+    new_positions = positions.copy()
+
+    for position in positions: #收集所有可能增长的位置
+        neighbors =get_neighbors(position)
+        all_neighbors.update(neighbors)
+   
+    for position in all_neighbors: #看这些邻居是否能增长
+        if position in positions:
+            continue
+
+        neighbors = get_neighbors(position)
+        alive_neighbors = []
+
+        for x in neighbors: #如果邻居是活邻居，就加入集合
+            if x in positions:
+                alive_neighbors.append(x)
+
+        col,row =position
+        target_col,target_row = target
+
+        distance = ((col - target_col)**2 + (row-target_row)**2)**0.5
+
+        if distance <= LOCAL_RADIUS:
+            if len(alive_neighbors) in [1,2,3]:
+                if random.random() < LOCAL_GROWTH_RATE:
+                    new_positions.add(position)
+
+        else:
+            if len(alive_neighbors) == 1:
+                if random.random() < 0.15:
+                    new_positions.add(position)
+
+    return new_positions
+
+
+
 def main():
     running = True
     positions = {(GRID_WIDTH // 2, GRID_HEIGHT // 2)} # 第一个菌丝从画面中心开始生长
@@ -115,6 +155,11 @@ def main():
 
                 elif mode == "contract":
                     positions = contract_grid(positions)
+
+                elif mode == "local":
+                    x,y = pygame.mouse.get_pos()
+                    target = (x // TILE_SIZE,y // TILE_SIZE)
+                    positions = local_growth(positions,target)
 
         pygame.display.set_caption(mode if playing else "Paused")
         
@@ -157,6 +202,10 @@ def main():
                 if event.key == pygame.K_r: #收缩
                     mode = "contract"
                     playing =True
+
+                if event.key == pygame.K_l: #局部生长
+                    mode = "local"
+                    playing = True
                     
         screen.fill(GREY)
         draw_grid(positions)
