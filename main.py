@@ -23,7 +23,7 @@ def gen(num):
     for _ in range(num):
         col = random.randrange(0,GRID_WIDTH)
         row = random.randrange(0,GRID_HEIGHT)
-        positions.add((col,row))
+        positions.add((col,row)) 
     return positions
  
 
@@ -32,8 +32,6 @@ def draw_grid(positions):
     col,row = position
     top_left = (col * TILE_SIZE, row * TILE_SIZE)
     pygame.draw.rect(screen, YELLOW,(*top_left,TILE_SIZE,TILE_SIZE)) #画在哪，颜色（x，y，宽度，高度）
-    all_neighbors = set() #创建一个集合，记录所有活细胞出现过的位置
-    new_positions = positions.copy() #保留已有的菌丝
 
 def adjust_grid(positions):
     all_neighbors =set()
@@ -54,7 +52,7 @@ def adjust_grid(positions):
             if x in positions:
                 alive_neighbors.append(x)
 
-        if len(alive_neighbors) == 1:  #根据活邻居数量不同，设置不同生长概率
+        if len(alive_neighbors) == 1:  #活邻居数量等于1，有机率生长
             if random.random() < 0.15:
                 new_positions.add(position)  
 
@@ -75,12 +73,33 @@ def get_neighbors(pos):
             neighbors.append((x + dx,y + dy))
     return neighbors
 
+def contract_grid(positions): #菌丝收缩
+    new_positions = positions.copy()
+
+    for position in positions:
+        if position == (GRID_WIDTH // 2,GRID_HEIGHT //2): #跳过正中间的粒子
+            continue
+
+        neighbors = get_neighbors(position)
+        alive_neighbors = []
+
+        for x in neighbors:
+            if x in positions:
+                alive_neighbors.append(x)
+
+        if len(alive_neighbors) <= 1:#当粒子周围的活邻居数量小于等于1，有15%机率消失（因为菌丝末端的菌丝会优先消失）
+            if random.random() < 0.15:
+                new_positions.remove(position)
+
+    return new_positions
+
 def main():
     running = True
     positions = {(GRID_WIDTH // 2, GRID_HEIGHT // 2)} # 第一个菌丝从画面中心开始生长
     playing = False
     count = 0
     update_freq = 10
+    mode = "expand"
 
     while running:
         clock.tick(FPS) #.tick()：时钟走一次，控制程序的运行节奏
@@ -90,9 +109,14 @@ def main():
 
             if count >= update_freq:
                 count = 0
-                positions = adjust_grid(positions)
 
-        pygame.display.set_caption("Playing" if playing else "Paused")
+                if mode == "expand":
+                    positions = adjust_grid(positions)
+
+                elif mode == "contract":
+                    positions = contract_grid(positions)
+
+        pygame.display.set_caption(mode if playing else "Paused")
         
         for event in pygame.event.get(): #获取当前发生的所有事件
             if event.type == pygame.QUIT:
@@ -125,6 +149,15 @@ def main():
 
                 if event.key == pygame.K_g:#g 随机生成
                     positions = gen(random.randrange(2,5) * GRID_WIDTH)
+
+                if event.key == pygame.K_e: #扩散
+                    mode = "expand"
+                    playing = True
+
+                if event.key == pygame.K_r: #收缩
+                    mode = "contract"
+                    playing =True
+                    
         screen.fill(GREY)
         draw_grid(positions)
         pygame.display.update()
