@@ -6,17 +6,15 @@ import time
 
 pygame.init()
 
-BLACK = (0,0,0)
 GREY = (3,3,8)
-YELLOW = (200,170,255)
 
 WIDTH, HEIGHT = 800, 800
-TILE_SIZE = 4 #每个格子的像素
+TILE_SIZE = 4 #pixels per cell
 GRID_WIDTH = WIDTH // TILE_SIZE
 GRID_HEIGHT = HEIGHT // TILE_SIZE
-FPS = 60 #Frames Per Second（每秒帧数）
-LOCAL_RADIUS = 20 #局部生长区域半径是20个细胞
-LOCAL_GROWTH_RATE = 0.5 #鼠标附近符合生长条件的细胞有50%概率变成活细胞
+FPS = 60 #Frames Per Second
+LOCAL_RADIUS = 20 #The radius of the local growth region is 20 cells
+LOCAL_GROWTH_RATE = 0.5 #Growth probability for eligible cells within the fingertip-controlled region
 
 FUNCTION_MODES = {
     "Mindfulness": {
@@ -148,12 +146,12 @@ class MyceliumCA:
     def update_ages(self):
         new_ages ={}
 
-        for position in self.positions: #已存在的菌丝年龄+1
+        for position in self.positions: #Age of existing mycelium +1
             if position in self.ages:
                 new_ages[position] = self.ages[position] + 1
 
             else:
-                new_ages[position] = 0 #新存在的年龄为0
+                new_ages[position] = 0 #The age of a new existence is 0.
 
         self.ages = new_ages
 
@@ -162,7 +160,7 @@ class MyceliumCA:
         neighbors = []
     
         for dx in[-1,0,1]:
-            if x + dx < 0 or x + dx >= GRID_WIDTH: #判断粒子是否在网络内
+            if x + dx < 0 or x + dx >= GRID_WIDTH: #Check grid boundaries
                 continue
            
             for dy in [-1,0,1]:
@@ -182,10 +180,10 @@ class MyceliumCA:
 
         for position in self.positions: 
             neighbors = self.get_neighbors(position)
-            all_neighbors.update(neighbors) #收集邻居
+            all_neighbors.update(neighbors) #Collecting Neighbors
 
         for position in all_neighbors:
-            if position in self.positions: #如果当前位置已经有菌丝，跳过循环 
+            if position in self.positions: #If the current location already contains mycelium, skip the iteration
                 continue
 
             alive_neighbors = []
@@ -195,18 +193,18 @@ class MyceliumCA:
                 if x in self.positions:
                     alive_neighbors.append(x)
 
-            if len(alive_neighbors) == 1:  #活邻居数量等于1，有机率生长
+            if len(alive_neighbors) == 1:  #If the number of living neighbors is 1, there is a chance for growth
                 if random.random() < self.growth_rate:
                     new_positions.add(position)  
 
         self.positions = new_positions
         self.update_ages()
 
-    def contract_grid(self): #菌丝收缩
+    def contract_grid(self): #hyphal contraction
         new_positions = self.positions.copy()
 
         for position in self.positions:
-            if position == (GRID_WIDTH // 2,GRID_HEIGHT //2): #跳过正中间的粒子
+            if position == (GRID_WIDTH // 2,GRID_HEIGHT //2): #Skip the particle in the very center
                 continue
 
             neighbors = self.get_neighbors(position)
@@ -216,12 +214,12 @@ class MyceliumCA:
                 if x in self.positions:
                     alive_neighbors.append(x)
 
-            if len(alive_neighbors) <= 1:#当粒子周围的活邻居数量小于等于1，有15%机率消失（因为菌丝末端的菌丝会优先消失）
+            if len(alive_neighbors) <= 1:#When a particle has one or fewer active neighbors, there is a 15% chance it will disappear (as the tips of the hyphal filaments are the first to vanish)
                 if random.random() < 0.15:
                     new_positions.remove(position)
                     
-        self.update_ages
         self.positions = new_positions
+        self.update_ages()
 
     def local_growth(self, target):
         all_neighbors = set()
@@ -261,7 +259,6 @@ class MyceliumCA:
         self.positions = new_positions
         self.update_ages()
 
-        #随机生成num个网络位置，存入set中
     def gen(self,num):
         self.positions = set()
 
@@ -367,11 +364,11 @@ def main():
     mode = "idle"
 
     while running:
-        clock.tick(FPS) #.tick()：时钟走一次，控制程序的运行节奏
+        clock.tick(FPS) #.tick()：Each tick of the clock governs the pace at which the program runs
         gesture,hand_target=tracker.read()
         mode = gesture
 
-        if playing and mode!="idle": # 生命游戏什么时候更新下一代细胞
+        if playing and mode!="idle": # When does the Game of Life update to the next generation of cells
             count += 1
 
             if count >= update_freq:
@@ -393,31 +390,27 @@ def main():
             f"{mode if playing else 'Paused'}"
         )
         
-        for event in pygame.event.get(): #获取当前发生的所有事件
+        for event in pygame.event.get(): #Retrieve all currently occurring events
             if event.type == pygame.QUIT:
                 running = False
-                playing = False
-                count = 0
-                update_freq =120
-
-
-            if event.type == pygame.MOUSEBUTTONDOWN: #获取鼠标在当前窗口的像素坐标
+        
+            if event.type == pygame.MOUSEBUTTONDOWN: #Get the pixel coordinates of the mouse within the current window
                 x,y = pygame.mouse.get_pos()
-                clo = x // TILE_SIZE
+                col = x // TILE_SIZE
                 row = y // TILE_SIZE
-                pos = (clo,row)
+                pos = (col,row)
                 mycelium.toggle_cell(pos)
             
             if event.type == pygame.KEYDOWN:
-                if event.key ==pygame.K_SPACE: #空格暂停
+                if event.key ==pygame.K_SPACE: #Space to pause
                     playing = not playing
 
-                if event.key == pygame.K_c: #c清除
+                if event.key == pygame.K_c: #clear all cells and pause
                     mycelium.clear()
                     playing = False
                     count = 0
 
-                if event.key == pygame.K_g:#g 随机生成
+                if event.key == pygame.K_g:#g random
                     mycelium.gen(random.randrange(2,5) * GRID_WIDTH)
 
                 if event.key == pygame.K_1:
@@ -432,8 +425,12 @@ def main():
         screen.fill(GREY)
         draw_grid(mycelium,mode,hand_target)
         pygame.display.update()
+    
+    # Release camera and display resources
+    tracker.cap.release()
+    tracker.landmarker.close()
+    cv2.destroyAllWindows()
+    pygame.quit()
 
-    pygame.quit() #函数名（）=执行函数 函数名= 函数本身
-
-if __name__ == "__main__": #启动程序
+if __name__ == "__main__": #Launch Program
     main()
