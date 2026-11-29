@@ -18,6 +18,41 @@ FPS = 60 #Frames Per Second（每秒帧数）
 LOCAL_RADIUS = 20 #局部生长区域半径是20个细胞
 LOCAL_GROWTH_RATE = 0.5 #鼠标附近符合生长条件的细胞有50%概率变成活细胞
 
+FUNCTION_MODES = {
+    "Mindfulness": {
+        "gradient": [
+            (224,255,208),
+            (145,232,190),
+            (39,181,164),
+            (23,111,131),
+            (18,61,88)
+        ],
+        "growth_rate": 0.15
+    },
+
+    "Workout": {
+        "gradient": [
+            (255,243,189),
+            (255,188,96),
+            (244,117,56),
+            (196,53,83),
+            (112,24,62)
+        ],
+        "growth_rate": 0.30
+    },
+
+    "Sleep": {
+        "gradient": [
+            (245,221,251),
+            (196,160,239),
+            (134,100,206),
+            (72,64,160),
+            (37,32,82)
+        ],
+        "growth_rate": 0.05
+    }
+}
+
 screen = pygame.display.set_mode((WIDTH,HEIGHT))
 clock = pygame.time.Clock()
 
@@ -103,6 +138,12 @@ class MyceliumCA:
     def __init__(self):
         self.positions = {(GRID_WIDTH // 2,GRID_HEIGHT // 2)}
         self.ages = {position:0 for position in self.positions}
+        self.set_function_mode("Mindfulness")
+
+    def set_function_mode(self,mode):
+        self.function_mode = mode
+        self.growth_rate = FUNCTION_MODES[mode]["growth_rate"]
+        self.gradient = FUNCTION_MODES[mode]["gradient"]
 
     def update_ages(self):
         new_ages ={}
@@ -155,7 +196,7 @@ class MyceliumCA:
                     alive_neighbors.append(x)
 
             if len(alive_neighbors) == 1:  #活邻居数量等于1，有机率生长
-                if random.random() < 0.15:
+                if random.random() < self.growth_rate:
                     new_positions.add(position)  
 
         self.positions = new_positions
@@ -178,8 +219,8 @@ class MyceliumCA:
             if len(alive_neighbors) <= 1:#当粒子周围的活邻居数量小于等于1，有15%机率消失（因为菌丝末端的菌丝会优先消失）
                 if random.random() < 0.15:
                     new_positions.remove(position)
-                    self.update_ages
-
+                    
+        self.update_ages
         self.positions = new_positions
 
     def local_growth(self, target):
@@ -214,10 +255,11 @@ class MyceliumCA:
 
             else:
                 if len(alive_neighbors) == 1:
-                    if random.random() < 0.15:
+                    if random.random() < self.growth_rate:
                         new_positions.add(position)
 
         self.positions = new_positions
+        self.update_ages()
 
         #随机生成num个网络位置，存入set中
     def gen(self,num):
@@ -227,7 +269,7 @@ class MyceliumCA:
             col = random.randrange(0,GRID_WIDTH)
             row = random.randrange(0,GRID_HEIGHT)
             self.positions.add((col,row)) 
-        self.ags = {position:0 for position in self.positions}
+        self.ages = {position:0 for position in self.positions}
 
     def clear(self):
         self.positions = set()
@@ -241,7 +283,22 @@ class MyceliumCA:
         else:
             self.positions.add(pos)
             self.ages[pos] = 0
+
+def get_gradient_color(age,gradient):
+    t = min(age/80,1)
+    t = t*(len(gradient) - 1)
+    index = min(int(t),len(gradient) - 2)
     
+    ratio = t - index
+    color1 = gradient[index]
+    color2 = gradient[index + 1]
+
+    r = int(color1[0]+(color2[0] - color1[0]) *ratio)
+    g = int(color1[1]+(color2[1] - color1[1])*ratio)
+    b = int(color1[2]+(color2[2] - color1[2])*ratio)
+
+    return(r,g,b)
+
 def draw_grid(mycelium,mode,hand_target):
     positions = mycelium.positions
 
@@ -252,7 +309,7 @@ def draw_grid(mycelium,mode,hand_target):
         y = row * TILE_SIZE + TILE_SIZE // 2
 
         age = mycelium.ages.get(position,0)
-        brightness = max(0.25,1 - age / 80)
+        color = get_gradient_color(age,mycelium.gradient)
         neighbors = mycelium.get_neighbors(position)
         alive_neighbors = []
 
@@ -268,12 +325,6 @@ def draw_grid(mycelium,mode,hand_target):
         else:
             thickness = 1
 
-        color = (
-            int(200 * brightness),
-            int(170 * brightness),
-            int(255 * brightness)
-        )
-
         if mode == "local" and hand_target is not None:
             tx,ty = hand_target
             target_col = tx * GRID_WIDTH
@@ -285,7 +336,10 @@ def draw_grid(mycelium,mode,hand_target):
             )**0.5
 
             if distance <= LOCAL_RADIUS:
-                color = (255,180,240)
+                color = tuple(
+                    min(255,int(c*1.5))
+                    for c in color
+                )
 
         for neighbor in alive_neighbors:
             if neighbor > position:
@@ -298,12 +352,10 @@ def draw_grid(mycelium,mode,hand_target):
                     screen,color,(x,y),(end_x,end_y),thickness)
 
         if age < 5:
-            pygame.draw.circle(screen,(240,225,255),(x,y),1)
+            pygame.draw.circle(screen,mycelium.gradient[0],(x,y),1)
 
         elif density == 0:
             pygame.draw.circle(screen,color,(x,y),1)
-
-
 
 def main():
     running = True
@@ -336,7 +388,10 @@ def main():
                     target = (int(x* GRID_WIDTH),int(y* GRID_HEIGHT))
                     mycelium.local_growth(target)
 
-        pygame.display.set_caption(mode if playing else "Paused")
+        pygame.display.set_caption(
+            f"MycoPi | {mycelium.function_mode} | "
+            f"{mode if playing else 'Paused'}"
+        )
         
         for event in pygame.event.get(): #获取当前发生的所有事件
             if event.type == pygame.QUIT:
@@ -364,7 +419,16 @@ def main():
 
                 if event.key == pygame.K_g:#g 随机生成
                     mycelium.gen(random.randrange(2,5) * GRID_WIDTH)
-                        
+
+                if event.key == pygame.K_1:
+                    mycelium.set_function_mode("Mindfulness")
+
+                if event.key == pygame.K_2:
+                    mycelium.set_function_mode("Workout")
+
+                if event.key == pygame.K_3:
+                     mycelium.set_function_mode("Sleep")
+             
         screen.fill(GREY)
         draw_grid(mycelium,mode,hand_target)
         pygame.display.update()
