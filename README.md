@@ -1,6 +1,6 @@
 # Jiaqian-Ding-finall-Mycelium-Cellular-Automata
 
-## 1. Title —— MycoPi: Gesture-Driven Mycelium Cellular Automata
+## 1. Title —— MycoPi: Sound-Driven Mycelium Cellular Automata
 
 A generative cellular automaton exploring mycelium growth, emergent behavior and interactive environmental signals.
 
@@ -22,7 +22,7 @@ In MycoPi, I researched the growth patterns, behaviour and survival strategies o
 
 Based on the previous research, this project transforms the original data visualisation concept into a computational system capable of real-time interaction, autonomous generation and continuous evolution.
 
-I use Python to build a cellular automaton and use OpenCV and MediaPipe to capture the user's hand movements. Different gestures are then mapped to the network's expansion, contraction and local growth behaviours.
+I use Python to build a cellular automaton and capture real-time audio signals through a microphone. Different sound intensities are mapped to the expansion speed and contraction of the mycelium network. At the same time, users can control local nutrient distribution through mouse interaction, influencing the density and growth of specific regions.
 
 <img src="assets/mycopi_interaction.jpg" width="800">
 
@@ -88,15 +88,9 @@ To achieve continuous growth of the biological network, I added probabilistic gr
 
 The paper *Rules for Biologically Inspired Adaptive Network Design* explores the relationship between slime mould networks and adaptive network design.
 
-This project draws inspiration from the concepts of resource distribution and network formation, simplifying them into a virtual nutrient region controlled by the index finger, rather than reproducing the original network optimisation model.
+This project draws inspiration from the concepts of resource distribution and network formation, simplifying them into a virtual nutrient region controlled by the mouse, rather than reproducing the original network optimisation model.
 
 Reference: Tero A, Takagi S, Saigusa T, et al. Rules for biologically inspired adaptive network design. Science, 2010, 327(5964): 439–442.
-
-**MediaPipe Hand Landmarker — Google**
-
-This project uses MediaPipe Hand Landmarker to detect hand landmarks. I developed my own gesture recognition rules based on the landmark coordinates to achieve real-time interaction between human movements and the generative system.
-
-Reference: [Google — MediaPipe Hand Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker)
 
 ## 4. Implementation
 
@@ -108,66 +102,66 @@ The entire system is written in Python and uses object-oriented programming (OOP
 
 | Module | Function |
 |---|---|
-| HandTracker | Camera capture, hand tracking and gesture recognition |
+| AudioTracker | Microphone capture, RMS calculation and signal smoothing |
 | MyceliumCA | Cell states, growth rules, cell age and functional modes |
 | get_gradient_color() | Age-based color mapping |
 | draw_grid() | Network visualization |
 | main() | Real-time loop and interaction control |
 
-HandTracker and MyceliumCA encapsulate signal processing and cell evolution logic respectively, and work together through the main() function.
+AudioTracker and MyceliumCA encapsulate signal processing and cell evolution logic respectively, and work together through the main() function.
 
 ### B. Signal Processing
 
 #### B.1 Signal Acquisition
 
-The system uses OpenCV to capture real-time video from the camera.
+The system uses SoundDevice to capture real-time audio signals from the microphone. The audio stream uses a single channel, a sample rate of 44,100 Hz and a block size of 2,048 samples.
 
 ```python
-self.cap = cv2.VideoCapture(0)
-ret, frame = self.cap.read()
-```
+self.stream = sd.InputStream(
+    channels=1,
+    samplerate=44100,
+    blocksize=2048,
+    callback=self.audio_callback
+)
 
-
-
-```python
-frame = cv2.flip(frame, 1)
-rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+self.stream.start()
 ```
 
 #### B.2 Signal Processing
 
-The video frames are horizontally flipped and converted to a different color space before being passed to the MediaPipe model. Horizontal flipping makes the user's movements correspond more intuitively to the feedback on the screen.
-
-<img src="assets/MediaPipe.jpeg" width="800">
-
-MediaPipe detects 21 landmarks on the hand. By comparing the vertical coordinates of the fingertips and finger joints, the system can determine whether the four fingers are extended when they are pointing roughly upwards.
+The system uses NumPy to calculate the root mean square (RMS) of the audio signal to represent its intensity.
 
 ```python
-index = hand[8].y < hand[6].y
-middle = hand[12].y < hand[10].y
-ring = hand[16].y < hand[14].y
-pinky = hand[20].y < hand[18].y
+rms = float(np.sqrt(np.mean(indata ** 2)))
+```
+
+To reduce sudden fluctuations in the audio signal, I apply exponential smoothing to make the interaction more stable.
+
+```python
+self.volume = 0.7 * self.volume + 0.3 * rms
 ```
 
 #### B.3 Feature Extraction
 
-The system extracts two main features from the video signal:
+The system extracts sound intensity from the processed audio signal and divides it into three states using two thresholds.
 
-- **Finger Extension State:** Used to determine the gesture type.
-- **Index Fingertip Position:** Used to control the location of local growth.
+| Sound State | Smoothed RMS | Network Behavior |
+|---|---|---|
+| Silence | Below 0.01 | Contraction |
+| Normal Sound | 0.01 to below 0.1 | Slow expansion |
+| Loud Sound | 0.1 or above | Fast expansion |
 
-<img src="assets/gesture.png" width="800">
+These thresholds were selected through microphone testing and observation of different sound intensities.
 
 #### B.4 Streaming Pipeline
 
-The main loop continuously obtains the latest gesture and index fingertip coordinates.
+The audio callback continuously processes incoming audio data, while the main loop reads the latest smoothed sound intensity.
 
 ```python
-gesture, hand_target = tracker.read()
-mode = gesture
+volume = tracker.read()
 ```
 
-Camera Frame → Hand Landmarks → Gesture + Fingertip Position → Cellular Automata Update → Real-time Visualisation
+Microphone Input → RMS Calculation → Signal Smoothing → Sound Intensity Mapping → Cellular Automata Update → Real-time Visualization
 
 The update frequency of the cellular automaton is controlled via `count` and `update_freq`, allowing the network to evolve continuously at an observable pace.
 
@@ -233,11 +227,11 @@ if len(alive_neighbors) == 1:
 
 **Rule 02 — Contraction**
 
-Living cells outside the center with one or fewer living neighbors have a 15% probability of being removed. This allows the network to contract primarily from its less connected tips.
+Living cells other than the central seed cell with two or fewer living neighbors have a 5% probability of being removed during each contraction update. This allows the network to gradually contract from less connected regions.
 
 ```python
-if len(alive_neighbors) <= 1:
-    if random.random() < 0.15:
+if len(alive_neighbors) <= 2:
+    if random.random() < 0.05:
         new_positions.remove(position)
 ```
 
@@ -298,38 +292,42 @@ Visual hierarchy can be formed through local connections without the need to pre
 
 ### D. Interface Design
 
-#### D.1 Gesture-to-Behaviour Mapping
+#### D.1 Sound-to-Behavior Mapping
 
-Intuitive physical movements are mapped to network behavior, allowing users to directly participate in the generative process.
+Sound intensity is mapped to different network behaviors, allowing users to influence the expansion and contraction of the mycelium network through real-time audio interaction.
 
-| Gesture | Behaviour |
+| Input | Network Behavior |
 |---|---|
-| Open Palm | Expansion |
-| Closed Fist | Contraction |
-| Pointing | Local Growth |
-| No Valid Gesture | Idle |
+| Silence | Contraction |
+| Normal Sound | Slow expansion (0.3× base growth probability) |
+| Loud Sound | Fast expansion (2× base growth probability) |
+| Right Mouse Button | Local growth |
 
 ```python
 if mode == "expand":
+    factor = 0.3 if volume < 0.1 else 2.0
+    mycelium.growth_rate = FUNCTION_MODES[mycelium.function_mode]["growth_rate"] * factor
     mycelium.adjust_grid()
 
 elif mode == "contract":
     mycelium.contract_grid()
 
-elif mode == "local" and hand_target is not None:
-    x, y = hand_target
-
-    target = (
-        int(x * GRID_WIDTH),
-        int(y * GRID_HEIGHT)
-    )
-
-    mycelium.local_growth(target)
+elif mode == "local":
+    mycelium.local_growth(hand_target)
 ```
+
+Sound intensity controls the overall growth behavior, while mouse interaction allows users to influence specific regions of the network.
 
 #### D.2 Spatial Mapping
 
-MediaPipe obtains the position of the index fingertip, and the system creates a virtual nutrient region with a radius of 20 cells around this position.
+When the right mouse button is held down, the system converts the mouse position from pixel coordinates into grid coordinates and creates a virtual nutrient region with a radius of 20 cells around this position. Mouse-controlled local growth takes priority over sound-driven behavior.
+
+```python
+if pygame.mouse.get_pressed()[2]:
+    x,y = pygame.mouse.get_pos()
+    hand_target = (x // TILE_SIZE,y // TILE_SIZE)
+    mode = "local"
+    ```
 
 Euclidean distance is used to determine whether candidate cells are within this region, allowing users to shift from controlling the entire network to influencing specific local areas.
 
@@ -337,13 +335,15 @@ Euclidean distance is used to determine whether candidate cells are within this 
 
 These three functional modes continue the original MycoPi project's concept of mapping human health states to biological networks.
 
-| Mode | Growth Probability | Color Palette | Design Meaning |
-|---|---|---|---|
-| Mindfulness | 0.15 | Blue and green | Mental balance |
-| Workout | 0.30 | Red, orange and gold | Physical activity |
-| Sleep | 0.05 | Blue, purple and pink | Physical recovery |
+| Mode | Base Probability | Normal Sound | Loud Sound | Color Palette | Design Meaning |
+|---|---|---|---|---|---|
+| Mindfulness | 15% | 4.5% | 30% | Blue and green | Mental balance |
+| Workout | 30% | 9% | 60% | Red, orange and gold | Physical activity |
+| Sleep | 5% | 1.5% | 10% | Blue, purple and pink | Physical recovery |
 
-A dictionary is used to store the parameters of each mode, and the number keys on the keyboard are used to switch between modes.
+The three functional modes define the base growth probabilities, while real-time sound intensity dynamically adjusts these probabilities.
+
+A dictionary is used to store the base growth probability and color gradient of each mode. The number keys on the keyboard are used to switch between modes, while real-time sound intensity dynamically adjusts the growth probability.
 
 ```python
 def set_function_mode(self, mode):
@@ -356,25 +356,23 @@ def set_function_mode(self, mode):
 
 ### 5.1 Final Interactive System
 
-The final system achieves mycelium network generation based on real-time gesture input. Users can control the network's expansion, contraction and local growth by opening their palms, making a fist and moving their index fingers. They can also use the keyboard to switch between different functional modes.
+The final system achieves real-time mycelium network generation through sound and mouse interaction. Different sound intensities influence the expansion and contraction of the network, while mouse interaction stimulates local growth. Users can also switch between three functional modes using the keyboard.
 
-- **1:** Mindfulness
-
-- **2:**  Workout
-
-- **3:** Sleep
-
+- **1:** Mindfulness.
+- **2:** Workout.
+- **3:** Sleep.
 - **Space:** Pause or resume the simulation.
-
 - **C:** Clear all cells and pause the simulation.
-
 - **G:** Randomly generate living cells.
+- **Silence:** Gradual contraction.
+- **Normal Sound:** Slow expansion.
+- **Loud Sound:** Fast expansion.
+- **Left Mouse Button:** Add or remove a living cell.
+- **Right Mouse Button (Hold):** Stimulate local growth.
 
 ### Demonstration Video
 
 [Watch the Real-time Demonstration](assets/Final_video.mp4)
-
-Due to memory limitations, I can only upload videos at 3x speed.
 
 <img src="assets/Finall_01.png" width="800">
 
@@ -385,7 +383,7 @@ Due to memory limitations, I can only upload videos at 3x speed.
 
 ### 5.2 Growth Probability Experiment
 
-To observe the influence of growth probability on network morphology, I conducted a comparative experiment on the three functional modes.
+During the earlier development stage, I conducted a comparative experiment on the three functional modes to observe how different base growth probabilities influence network morphology. These experiments informed the parameter design of the final sound-driven system.
 
 | Functional Mode | Growth Probability | Observation |
 |---|---:|---|
@@ -409,19 +407,22 @@ This project successfully transforms the visual concept of biological networks f
 
 Compared with the original data visualization design, the network morphology of the current system no longer relies entirely on predefined images. Instead, it is generated by computational rules and user behavior together.
 
+The combination of sound and mouse interaction allows users to influence both the overall growth behavior and local network morphology, while probabilistic rules maintain the unpredictability of the generative system.
+
 ### 6.2 Limitations
 
-- Possibly due to the camera and Pygame running simultaneously, switching modes using the keyboard is sometimes not very smooth.
+- Background noise and microphone sensitivity may affect the accuracy of sound intensity detection.
+- The fixed sound thresholds may require adjustment in different environments.
 - The three health-related modes are currently switched using the keyboard and are not yet connected to real human health data.
-- The interaction process is relatively slow, which affects the user experience.
+- As the network becomes larger, the increasing number of cells may affect computational performance.
 
 ### 6.3 Future Development
 
-In the future, I hope to further improve the stability of gesture recognition and explore the integration of real-time health data from smartwatches, allowing the generative network to respond more accurately to human health states.
+In the future, I hope to improve the adaptability of sound signal processing in different environments and explore the integration of real-time health data from smartwatches, allowing the generative network to respond more accurately to human health states.
 
 ### 6.4 Personal Learning
 
-Through this project, I not only learned and implemented the basic Conway's Game of Life, but also gained a deeper understanding of object-oriented programming in Python, sets and dictionaries, local rules, probability calculations, real-time signal processing and emergent behavior. I also learned how to use a camera and implement gesture recognition.
+Through this project, I not only learned and implemented the basic Conway's Game of Life, but also gained a deeper understanding of object-oriented programming in Python, sets and dictionaries, local rules, probability calculations, real-time signal processing and emergent behavior. I also learned how to capture real-time audio signals, calculate RMS sound intensity, smooth signals and map numerical features to computational behavior.
 
 I combined coding with my art project, using Python to gradually develop a simple particle effect into a mycelium-like visual effect.
 
@@ -429,6 +430,6 @@ This project changed my understanding of coding. Coding is not only a tool to re
 
 ### AI Assistance
 
-During the development of this project, I used ChatGPT as a learning and technical support tool to help me understand how to gradually develop a basic cellular automaton into a mycelium-inspired generative system. It provided guidance on modifying local growth rules and adjusting parameters.
+During the development of this project, I used ChatGPT (OpenAI) as a learning and technical support tool to help me understand how to gradually develop a basic cellular automaton into a mycelium-inspired generative system. It provided guidance on modifying local growth rules, adjusting parameters, processing audio signals and implementing interactive signal mapping.
 
 In this report, generative AI was also used to create the illustrations for Rules 1–3, the system architecture diagram and the comparison table. The system architecture diagram and comparison table were subsequently edited and refined by me in Figma.
