@@ -1,8 +1,7 @@
 import pygame
 import random
-import cv2
-import mediapipe as mp
-import time
+import sounddevice as sd
+import numpy as np
 
 pygame.init()
 
@@ -14,7 +13,7 @@ GRID_WIDTH = WIDTH // TILE_SIZE
 GRID_HEIGHT = HEIGHT // TILE_SIZE
 FPS = 60 #Frames Per Second
 LOCAL_RADIUS = 20 #The radius of the local growth region is 20 cells
-LOCAL_GROWTH_RATE = 0.5 #Growth probability for eligible cells within the fingertip-controlled region
+LOCAL_GROWTH_RATE = 0.5 #Growth probability for eligible cells within the mouse-controlled region
 
 FUNCTION_MODES = {
     "Mindfulness": {
@@ -54,83 +53,29 @@ FUNCTION_MODES = {
 screen = pygame.display.set_mode((WIDTH,HEIGHT))
 clock = pygame.time.Clock()
 
-class HandTracker:
+class AudioTracker:
     def __init__(self):
-        BaseOptions = mp.tasks.BaseOptions
-        HandLandmarker = mp.tasks.vision.HandLandmarker
-        HandLandmarkerOptions = mp.tasks.vision.HandLandmarkerOptions
-        RunningMode = mp.tasks.vision.RunningMode
+        self.volume = 0.0
 
-        options = HandLandmarkerOptions(
-            base_options=BaseOptions(
-                model_asset_path="hand_landmarker.task"
-            ),
-            running_mode=RunningMode.VIDEO,
-            num_hands=1
+        self.stream = sd.InputStream(
+            channels=1,
+            samplerate=44100,
+            blocksize=2048,
+            callback=self.audio_callback
         )
 
-        self.landmarker = HandLandmarker.create_from_options(options)
-        self.cap = cv2.VideoCapture(0)
+        self.stream.start()
 
-    def detect_gesture(self,hand):
-        index = hand[8].y<hand[6].y
-        middle = hand[12].y<hand[10].y
-        ring = hand[16].y<hand[14].y
-        pinky= hand[20].y<hand[18].y
-
-        if index and middle and ring and pinky:
-            return"expand"
-
-        elif not index and not middle and not ring and not pinky:
-            return "contract"
-
-        elif index and not middle and not ring and not pinky:
-            return"local"
-
-        else:
-            return"idle"
+    def audio_callback(self, indata, frames, time_info, status): #Continuously receive audio signals
+        rms = float(np.sqrt(np.mean(indata ** 2))) #Calculate RMS sound intensity
+        self.volume = 0.7 * self.volume + 0.3 * rms #Smooth out signals and reduce sudden fluctuations
 
     def read(self):
-        ret,frame = self.cap.read()
+        return self.volume
 
-        if not ret:
-            return"idle",None
-
-        frame = cv2.flip(frame,1)
-        rgb_frame = cv2.cvtColor(frame,cv2.COLOR_BGR2RGB)
-
-        mp_image = mp.Image(
-            image_format=mp.ImageFormat.SRGB,
-            data=rgb_frame
-        )
-
-        timestamp = time.monotonic_ns()//1000000
-
-        result = self.landmarker.detect_for_video(
-            mp_image,timestamp
-        )
-
-        gesture = "idle"
-        target = None
-
-        for hand in result.hand_landmarks:
-            gesture = self.detect_gesture(hand)
-            target = (hand[8].x,hand[8].y)
-
-            for landmark in hand:
-                h,w,_=frame.shape
-                x= int(landmark.x* w)
-                y= int(landmark.y* h)
-                cv2.circle(frame,(x,y),5,(0,255,0),-1)
-
-        cv2.putText(frame,gesture,(20,50),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            1,(0,255,0),2)
-
-        cv2.imshow("Hand Tracking",frame)
-        cv2.waitKey(1)
-
-        return gesture,target
+    def close(self): #Release microphone resources
+        self.stream.stop()
+        self.stream.close()
 
 class MyceliumCA: 
     def __init__(self):
@@ -214,8 +159,8 @@ class MyceliumCA:
                 if x in self.positions:
                     alive_neighbors.append(x)
 
-            if len(alive_neighbors) <= 1:#When a particle has one or fewer active neighbors, there is a 15% chance it will disappear (as the tips of the hyphal filaments are the first to vanish)
-                if random.random() < 0.15:
+            if len(alive_neighbors) <= 2:#When a particle has one or fewer active neighbors, there is a 15% chance it will disappear (as the tips of the hyphal filaments are the first to vanish)
+                if random.random() < 0.05:
                     new_positions.remove(position)
                     
         self.positions = new_positions
@@ -324,8 +269,8 @@ def draw_grid(mycelium,mode,hand_target):
 
         if mode == "local" and hand_target is not None:
             tx,ty = hand_target
-            target_col = tx * GRID_WIDTH
-            target_row = ty * GRID_HEIGHT
+            target_col = tx 
+            target_row = ty 
             
             distance = (
                 (col - target_col)**2 +
@@ -357,16 +302,27 @@ def draw_grid(mycelium,mode,hand_target):
 def main():
     running = True
     mycelium = MyceliumCA()
-    tracker = HandTracker()
+    tracker = AudioTracker()
     playing = True
     count = 0
-    update_freq = 10
+    update_freq = 15
     mode = "idle"
 
     while running:
         clock.tick(FPS) #.tick()：Each tick of the clock governs the pace at which the program runs
-        gesture,hand_target=tracker.read()
-        mode = gesture
+        volume = tracker.read()
+        hand_target = None
+
+        if pygame.mouse.get_pressed()[2]:
+            x,y = pygame.mouse.get_pos()
+            hand_target = (x // TILE_SIZE,y // TILE_SIZE)
+            mode = "local"
+       
+        elif volume < 0.01:
+            mode = "contract"
+
+        else: 
+            mode = "expand"
 
         if playing and mode!="idle": # When does the Game of Life update to the next generation of cells
             count += 1
@@ -375,26 +331,27 @@ def main():
                 count = 0
 
                 if mode == "expand":
+                    factor = 0.3 if volume < 0.1 else 2.0
+                    mycelium.growth_rate = FUNCTION_MODES[mycelium.function_mode]["growth_rate"] * factor
                     mycelium.adjust_grid()
 
                 elif mode == "contract":
                     mycelium.contract_grid()
 
-                elif mode == "local"and hand_target is not None:
-                    x,y = hand_target
-                    target = (int(x* GRID_WIDTH),int(y* GRID_HEIGHT))
-                    mycelium.local_growth(target)
+                elif mode == "local":
+                    mycelium.local_growth(hand_target)
 
         pygame.display.set_caption(
             f"MycoPi | {mycelium.function_mode} | "
-            f"{mode if playing else 'Paused'}"
+            f"{mode if playing else 'Paused'} | "
+            f"Volume: {volume:.4f}"
         )
         
         for event in pygame.event.get(): #Retrieve all currently occurring events
             if event.type == pygame.QUIT:
                 running = False
         
-            if event.type == pygame.MOUSEBUTTONDOWN: #Get the pixel coordinates of the mouse within the current window
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1: #Get the pixel coordinates of the mouse within the current window
                 x,y = pygame.mouse.get_pos()
                 col = x // TILE_SIZE
                 row = y // TILE_SIZE
@@ -426,10 +383,8 @@ def main():
         draw_grid(mycelium,mode,hand_target)
         pygame.display.update()
     
-    # Release camera and display resources
-    tracker.cap.release()
-    tracker.landmarker.close()
-    cv2.destroyAllWindows()
+    # Release microphone and display resources
+    tracker.close()
     pygame.quit()
 
 if __name__ == "__main__": #Launch Program
