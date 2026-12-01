@@ -108,7 +108,7 @@ The entire system is written in Python and uses object-oriented programming (OOP
 | draw_grid() | Network visualization |
 | main() | Real-time loop and interaction control |
 
-AudioTracker and MyceliumCA encapsulate signal processing and cell evolution logic respectively, and work together through the main() function.
+AudioTracker and MyceliumCA encapsulate signal processing and cell evolution logic respectively. The main() function continuously reads the processed sound intensity from AudioTracker, combines it with mouse and keyboard inputs, and maps these inputs to the behavioral parameters of MyceliumCA. The updated cell positions and ages are then passed to the visualization functions to generate the network in real time. This modular structure separates signal processing, computational behavior and visual representation.
 
 ### B. Signal Processing
 
@@ -153,6 +153,17 @@ The system extracts sound intensity from the processed audio signal and divides 
 
 These thresholds were selected through microphone testing and observation of different sound intensities.
 
+During microphone calibration, I observed the following approximate RMS values under different sound conditions.
+
+| Sound Condition | Approximate Smoothed RMS |
+|---|---:|
+| Silence | 0.002 |
+| Quiet speech | 0.04 |
+| Normal speech | 0.05 |
+| Loud sound | 0.20 |
+
+Based on these observations, I selected 0.01 and 0.1 as the thresholds for distinguishing silence, normal sound and loud sound. These values are specific to the testing environment and may vary depending on microphone sensitivity and background noise.
+
 #### B.4 Streaming Pipeline
 
 The audio callback continuously processes incoming audio data, while the main loop reads the latest smoothed sound intensity.
@@ -163,7 +174,7 @@ volume = tracker.read()
 
 Microphone Input → RMS Calculation → Signal Smoothing → Sound Intensity Mapping → Cellular Automata Update → Real-time Visualization
 
-The update frequency of the cellular automaton is controlled via `count` and `update_freq`, allowing the network to evolve continuously at an observable pace.
+The main loop targets a frame rate of 60 FPS, while the cellular automaton is updated once every 15 frames when the simulation is running. Under the target frame rate, this corresponds to approximately four simulation updates per second. Separating the rendering frequency from the simulation update frequency allows the network to evolve at an observable pace while maintaining responsive interaction.
 
 ### C. Cellular Automata
 
@@ -213,6 +224,8 @@ Boundary checks are used to limit the growth area. The number of living neighbor
 
 #### C.4 Growth Rules
 
+<img src="assets/Rule.png" width="800">
+
 **Rule 01 — Expansion**
 
 An empty cell with exactly one living neighbor has a certain probability of becoming a living cell, forming a branching structure that extends outwards.
@@ -222,8 +235,6 @@ if len(alive_neighbors) == 1:
     if random.random() < self.growth_rate:
         new_positions.add(position)
 ```
-
-<img src="assets/Rule1.png" width="800">
 
 **Rule 02 — Contraction**
 
@@ -235,11 +246,9 @@ if len(alive_neighbors) <= 2:
         new_positions.remove(position)
 ```
 
-<img src="assets/Rule2.png" width="800">
-
 **Rule 03 — Local Growth**
 
-Empty cells within the nutrient region with one, two or three living neighbors have a 50% probability of growing. By increasing the growth probability and relaxing the neighbor conditions, the local network can form a denser structure.
+Empty cells within the nutrient region with one, two or three living neighbors have a 50% probability of growing. By relaxing the neighbor conditions and applying a fixed local growth probability, the system allows more candidate cells to grow, encouraging the formation of denser local network structures.
 
 ```python
 if distance <= LOCAL_RADIUS:
@@ -247,8 +256,6 @@ if distance <= LOCAL_RADIUS:
         if random.random() < LOCAL_GROWTH_RATE:
             new_positions.add(position)
 ```
-
-<img src="assets/Rule3.png" width="800">
 
 Empty cells outside the nutrient region still follow the regular growth rules.
 
@@ -318,6 +325,8 @@ elif mode == "local":
 
 Sound intensity controls the overall growth behavior, while mouse interaction allows users to influence specific regions of the network.
 
+I chose sound intensity as an abstract representation of environmental stimulation. Louder sounds encourage network expansion, while silence allows the network to gradually contract. This mapping is not intended to reproduce an actual biological response to sound, but to create an intuitive relationship between human activity and generative behavior. Mouse interaction introduces an additional spatial dimension, allowing users to simulate the distribution of local resources and influence the direction and density of growth.
+
 #### D.2 Spatial Mapping
 
 When the right mouse button is held down, the system converts the mouse position from pixel coordinates into grid coordinates and creates a virtual nutrient region with a radius of 20 cells around this position. Mouse-controlled local growth takes priority over sound-driven behavior.
@@ -327,7 +336,7 @@ if pygame.mouse.get_pressed()[2]:
     x,y = pygame.mouse.get_pos()
     hand_target = (x // TILE_SIZE,y // TILE_SIZE)
     mode = "local"
-    ```
+```
 
 Euclidean distance is used to determine whether candidate cells are within this region, allowing users to shift from controlling the entire network to influencing specific local areas.
 
@@ -341,9 +350,7 @@ These three functional modes continue the original MycoPi project's concept of m
 | Workout | 30% | 9% | 60% | Red, orange and gold | Physical activity |
 | Sleep | 5% | 1.5% | 10% | Blue, purple and pink | Physical recovery |
 
-The three functional modes define the base growth probabilities, while real-time sound intensity dynamically adjusts these probabilities.
-
-A dictionary is used to store the base growth probability and color gradient of each mode. The number keys on the keyboard are used to switch between modes, while real-time sound intensity dynamically adjusts the growth probability.
+A dictionary stores the base growth probability and color gradient of each functional mode. Users switch between modes using the number keys, while real-time sound intensity dynamically adjusts the growth probability during expansion. This creates two levels of control: predefined behavioral characteristics and real-time environmental variation.
 
 ```python
 def set_function_mode(self, mode):
@@ -399,6 +406,20 @@ During the earlier development stage, I conducted a comparative experiment on th
 
 As the growth process is probabilistic, these results provide a qualitative comparison of network morphology rather than an exact quantitative measurement of growth speed.
 
+### 5.3 Real-time Interaction Test
+
+The final system was tested under different sound conditions and mouse interactions to evaluate the relationship between input signals and network behavior.
+
+| Input Condition | Observed Behavior |
+|---|---|
+| Silence | Gradual contraction of less connected cells |
+| Normal sound | Slow expansion of the branching network |
+| Loud sound | Increased expansion and generation of new cells |
+| Right mouse button | Increased local network density near existing cells |
+| Functional mode switching | Changes in growth probability and color gradients |
+
+The interaction allows users to influence the overall behavior of the network without directly determining the position of every new cell. The final morphology emerges from the repeated application of local rules and probabilistic decisions.
+
 ## 6. Reflection
 
 ### 6.1 Critical Evaluation
@@ -409,20 +430,22 @@ Compared with the original data visualization design, the network morphology of 
 
 The combination of sound and mouse interaction allows users to influence both the overall growth behavior and local network morphology, while probabilistic rules maintain the unpredictability of the generative system.
 
+One of the most significant outcomes of this project is the balance between user control and emergent behavior. Although users can influence growth probabilities, behavioral modes and local nutrient distribution, they cannot fully predict the resulting network morphology. Complex global structures emerge from simple local rules rather than predefined forms. This demonstrates how controlled variation and randomness can coexist within a computational design system.
+
 ### 6.2 Limitations
 
 - Background noise and microphone sensitivity may affect the accuracy of sound intensity detection.
-- The fixed sound thresholds may require adjustment in different environments.
+- The current system uses fixed thresholds to classify sound intensity into three states: silence, normal sound and loud sound. This simplified classification limits the precision of sound detection and the system's ability to respond to subtle changes in sound intensity.
 - The three health-related modes are currently switched using the keyboard and are not yet connected to real human health data.
 - As the network becomes larger, the increasing number of cells may affect computational performance.
 
 ### 6.3 Future Development
 
-In the future, I hope to improve the adaptability of sound signal processing in different environments and explore the integration of real-time health data from smartwatches, allowing the generative network to respond more accurately to human health states.
+In the future, I hope to improve the accuracy and environmental adaptability of audio signal processing and develop a more precise and continuous mapping between sound intensity and mycelium growth. This would allow the network to respond more sensitively to subtle changes in sound. I also hope to explore the integration of real-time health data from smartwatches, allowing the generative network to respond more accurately to human health conditions.
 
 ### 6.4 Personal Learning
 
-Through this project, I not only learned and implemented the basic Conway's Game of Life, but also gained a deeper understanding of object-oriented programming in Python, sets and dictionaries, local rules, probability calculations, real-time signal processing and emergent behavior. I also learned how to capture real-time audio signals, calculate RMS sound intensity, smooth signals and map numerical features to computational behavior.
+Through this project, I not only learned and implemented the basic version of Conway's Game of Life, but also gained a deeper understanding of object-oriented programming in Python, sets and dictionaries, local rules, probability calculations, real-time signal processing and emergent behavior. I also learned how to capture real-time audio signals, calculate RMS sound intensity, smooth signals and map numerical features to computational behavior.
 
 I combined coding with my art project, using Python to gradually develop a simple particle effect into a mycelium-like visual effect.
 
